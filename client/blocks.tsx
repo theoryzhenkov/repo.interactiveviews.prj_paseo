@@ -418,48 +418,108 @@ function ReviewView({ block, ctx }: { block: ReviewBlock; ctx: ViewRenderContext
   const fs = fontSizes(theme);
   const interactive = block.interactive !== false;
 
-  const [skipped, setSkipped] = useState<Record<number, boolean>>({});
+  const [decisions, setDecisions] = useState<Record<number, "approved" | "skipped">>({});
   const [comments, setComments] = useState<Record<number, string>>({});
   const [openComment, setOpenComment] = useState<Record<number, boolean>>({});
   const [overallNote, setOverallNote] = useState("");
   const [sentText, setSentText] = useState<string | null>(null);
 
-  const hasChanges =
-    Object.values(skipped).some(Boolean) ||
-    Object.values(comments).some((c) => c.trim().length > 0) ||
-    overallNote.trim().length > 0;
+  const toggleApprove = (idx: number) => {
+    setDecisions((prev) => {
+      const next = { ...prev };
+      if (next[idx] === "approved") {
+        delete next[idx];
+      } else {
+        next[idx] = "approved";
+      }
+      return next;
+    });
+  };
+
+  const toggleSkip = (idx: number) => {
+    setDecisions((prev) => {
+      const next = { ...prev };
+      if (next[idx] === "skipped") {
+        delete next[idx];
+      } else {
+        next[idx] = "skipped";
+      }
+      return next;
+    });
+  };
+
+  const approvedCount = block.items.filter((_, idx) => decisions[idx] === "approved").length;
+  const skippedCount = block.items.filter((_, idx) => decisions[idx] === "skipped").length;
+  const hasComments =
+    Object.values(comments).some((c) => c.trim().length > 0) || overallNote.trim().length > 0;
+  const hasChanges = approvedCount > 0 || skippedCount > 0 || hasComments;
 
   const formatReply = (approveAll = false) => {
-    if (approveAll && !hasChanges) {
-      return `Approved${block.title ? `: ${block.title}` : ""}. Proceed.`;
+    if (approveAll) {
+      const lines = [`Approved all items${block.title ? ` (${block.title})` : ""}. Proceed.`];
+      block.items.forEach((item, idx) => {
+        const note = comments[idx]?.trim();
+        if (note) lines.push(`- **Comment** on "${item.title}": ${note}`);
+      });
+      if (overallNote.trim()) lines.push(`Note: ${overallNote.trim()}`);
+      return lines.join("\n");
     }
+
     const lines: string[] = [];
     if (block.title) lines.push(`Feedback on **${block.title}**:`);
-    block.items.forEach((item, idx) => {
-      const isSkipped = Boolean(skipped[idx]);
-      const note = comments[idx]?.trim();
-      if (isSkipped) {
-        lines.push(`- **Skip** "${item.title}"${note ? ` — ${note}` : ""}`);
-      } else if (note) {
-        lines.push(`- **Comment** on "${item.title}": ${note}`);
+
+    if (approvedCount > 0) {
+      block.items.forEach((item, idx) => {
+        const state = decisions[idx];
+        const note = comments[idx]?.trim();
+        if (state === "approved") {
+          lines.push(`- **Approve** "${item.title}"${note ? ` — ${note}` : ""}`);
+        } else if (state === "skipped") {
+          lines.push(`- **Skip** "${item.title}"${note ? ` — ${note}` : ""}`);
+        } else if (note) {
+          lines.push(`- **Comment** on "${item.title}": ${note}`);
+        }
+      });
+    } else {
+      block.items.forEach((item, idx) => {
+        const state = decisions[idx];
+        const note = comments[idx]?.trim();
+        if (state === "skipped") {
+          lines.push(`- **Skip** "${item.title}"${note ? ` — ${note}` : ""}`);
+        } else if (note) {
+          lines.push(`- **Comment** on "${item.title}": ${note}`);
+        }
+      });
+      if (skippedCount > 0) {
+        const keptCount = block.items.length - skippedCount;
+        lines.push(`- Proceed with the remaining ${keptCount}/${block.items.length} items.`);
+      } else if (lines.length <= (block.title ? 1 : 0)) {
+        lines.push("Approved all items. Proceed.");
       }
-    });
-    const keptCount = block.items.filter((_, idx) => !skipped[idx]).length;
-    if (Object.values(skipped).some(Boolean)) {
-      lines.push(`- Proceed with the remaining ${keptCount}/${block.items.length} items.`);
-    } else if (lines.length <= (block.title ? 1 : 0)) {
-      lines.push("Approved all items. Proceed.");
     }
+
     if (overallNote.trim()) {
       lines.push(`Note: ${overallNote.trim()}`);
     }
     return lines.join("\n");
   };
 
+  const primaryLabel =
+    approvedCount > 0
+      ? (block.submitLabel ?? `Send selected (${approvedCount}/${block.items.length})`)
+      : hasChanges
+        ? (block.submitLabel ?? "Send feedback")
+        : (block.approveLabel ?? "Approve all");
+
+  const showSecondaryApproveAll =
+    approvedCount > 0 && approvedCount < block.items.length && skippedCount === 0;
+
   return (
     <View style={{ gap: 8 }}>
       {block.items.map((item, idx) => {
-        const isSkipped = Boolean(skipped[idx]);
+        const state = decisions[idx];
+        const isApproved = state === "approved";
+        const isSkipped = state === "skipped";
         const note = comments[idx] ?? "";
         const showingComment = Boolean(openComment[idx] || note.length > 0);
         const iconColor =
@@ -471,66 +531,113 @@ function ReviewView({ block, ctx }: { block: ReviewBlock; ctx: ViewRenderContext
                 ? theme.colors.accent
                 : theme.colors.foregroundMuted;
 
+        const rowBody = (
+          <View style={{ flex: 1, flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+            {interactive ? (
+              <View
+                style={{
+                  width: 18,
+                  height: 18,
+                  marginTop: 1,
+                  borderRadius: 9,
+                  borderWidth: 1.5,
+                  borderColor: isApproved
+                    ? theme.colors.statusSuccess
+                    : isSkipped
+                      ? theme.colors.statusWarning
+                      : theme.colors.border,
+                  backgroundColor: isApproved ? theme.colors.statusSuccess : "transparent",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                {isApproved ? (
+                  <Icon name="Check" size={11} color={theme.colors.accentForeground} />
+                ) : isSkipped ? (
+                  <Icon name="X" size={11} color={theme.colors.statusWarning} />
+                ) : null}
+              </View>
+            ) : (
+              <View style={{ marginTop: 2 }}>
+                <Icon name={statusIcon(item.status)} size={15} color={iconColor} />
+              </View>
+            )}
+
+            <View style={{ flex: 1, gap: 3 }}>
+              <View
+                style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}
+              >
+                <Text
+                  style={{
+                    color: theme.colors.foreground,
+                    fontSize: fs.sm,
+                    fontWeight: "600",
+                    textDecorationLine: isSkipped ? "line-through" : "none",
+                  }}
+                >
+                  {item.title}
+                </Text>
+                {item.badge ? (
+                  <Badge text={item.badge} tone={item.tone ?? "neutral"} theme={theme} />
+                ) : null}
+              </View>
+              {item.detail ? (
+                <Text style={{ color: theme.colors.foregroundMuted, fontSize: fs.sm }}>
+                  {item.detail}
+                </Text>
+              ) : null}
+              {item.meta ? (
+                <Text
+                  selectable
+                  style={{
+                    color: theme.colors.foregroundMuted,
+                    fontSize: fs.xs,
+                    fontFamily: "monospace",
+                  }}
+                >
+                  {item.meta}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        );
+
         return (
           <View
             key={item.id ?? `${item.title}-${idx}`}
             style={{
               padding: compact ? 10 : 11,
               borderRadius: 8,
-              borderWidth: 1,
-              borderColor: isSkipped ? theme.colors.border : theme.colors.border,
-              backgroundColor: theme.colors.surface0,
+              borderWidth: isApproved ? 1.5 : 1,
+              borderColor: isApproved ? theme.colors.statusSuccess : theme.colors.border,
+              backgroundColor: isApproved ? theme.colors.surface2 : theme.colors.surface0,
               opacity: isSkipped ? 0.55 : 1,
               gap: 6,
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
-              <View style={{ marginTop: 2 }}>
-                <Icon name={statusIcon(item.status)} size={15} color={iconColor} />
-              </View>
-              <View style={{ flex: 1, gap: 3 }}>
-                <View
-                  style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}
+              {interactive ? (
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: isApproved }}
+                  onPress={() => toggleApprove(idx)}
+                  style={({ pressed }) => ({
+                    flex: 1,
+                    opacity: pressed ? 0.8 : 1,
+                  })}
                 >
-                  <Text
-                    style={{
-                      color: theme.colors.foreground,
-                      fontSize: fs.sm,
-                      fontWeight: "600",
-                      textDecorationLine: isSkipped ? "line-through" : "none",
-                    }}
-                  >
-                    {item.title}
-                  </Text>
-                  {item.badge ? (
-                    <Badge text={item.badge} tone={item.tone ?? "neutral"} theme={theme} />
-                  ) : null}
-                </View>
-                {item.detail ? (
-                  <Text style={{ color: theme.colors.foregroundMuted, fontSize: fs.sm }}>
-                    {item.detail}
-                  </Text>
-                ) : null}
-                {item.meta ? (
-                  <Text
-                    selectable
-                    style={{
-                      color: theme.colors.foregroundMuted,
-                      fontSize: fs.xs,
-                      fontFamily: "monospace",
-                    }}
-                  >
-                    {item.meta}
-                  </Text>
-                ) : null}
-              </View>
+                  {rowBody}
+                </Pressable>
+              ) : (
+                rowBody
+              )}
 
               {interactive ? (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={isSkipped ? "Restore item" : "Skip item"}
-                    onPress={() => setSkipped((prev) => ({ ...prev, [idx]: !prev[idx] }))}
+                    onPress={() => toggleSkip(idx)}
                     style={{
                       paddingHorizontal: 7,
                       paddingVertical: 4,
@@ -619,11 +726,8 @@ function ReviewView({ block, ctx }: { block: ReviewBlock; ctx: ViewRenderContext
             }}
           />
           <ActionBar
-            primaryLabel={
-              hasChanges
-                ? (block.submitLabel ?? "Send feedback")
-                : (block.approveLabel ?? "Approve & proceed")
-            }
+            primaryLabel={primaryLabel}
+            secondaryLabel={showSecondaryApproveAll ? (block.approveLabel ?? "Approve all") : undefined}
             disabled={actions.sending}
             sentText={sentText}
             theme={theme}
@@ -633,6 +737,15 @@ function ReviewView({ block, ctx }: { block: ReviewBlock; ctx: ViewRenderContext
               await actions.send(reply);
               setSentText(reply);
             }}
+            onSecondary={
+              showSecondaryApproveAll
+                ? async () => {
+                    const reply = formatReply(true);
+                    await actions.send(reply);
+                    setSentText(reply);
+                  }
+                : undefined
+            }
             onDraft={async () => {
               await actions.draft(formatReply(!hasChanges));
             }}
