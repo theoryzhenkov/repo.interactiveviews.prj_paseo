@@ -1,0 +1,8 @@
+{
+  "id": "interactiveviews",
+  "name": "Interactive Views",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.21.5"
+  }
+}
