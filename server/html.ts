@@ -6,7 +6,7 @@ import type { RpcInput, SubscriptionEvent, SubscriptionInput } from "@getpaseo/p
 import type { PluginHandlerContext, PluginSubscriptionContext } from "@getpaseo/plugin/server";
 import type { readHtmlRpc, watchHtmlSubscription } from "../shared/schema";
 
-const MAX_HTML_BYTES = 4 * 1024 * 1024;
+const MAX_HTML_BYTES = 16 * 1024 * 1024;
 const ALLOWED_EXTS = new Set([".html", ".htm", ".svg"]);
 const WATCH_DEBOUNCE_MS = 120;
 
@@ -72,7 +72,7 @@ async function loadHtmlFromDisk(resolvedPath: string): Promise<
       return {
         ok: false,
         resolvedPath,
-        error: `HTML file is too large (${(info.size / 1024 / 1024).toFixed(1)} MB; max 4 MB)`,
+        error: `HTML file is too large (${(info.size / 1024 / 1024).toFixed(1)} MB; max ${Math.round(MAX_HTML_BYTES / 1024 / 1024)} MB)`,
       };
     }
     const html = await readFile(resolvedPath, "utf8");
