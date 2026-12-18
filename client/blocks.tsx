@@ -763,8 +763,41 @@ function TableView({ block, ctx }: { block: TableBlock; ctx: ViewRenderContext }
   const [selectedRow, setSelectedRow] = useState<number | null>(null);
   const [sentText, setSentText] = useState<string | null>(null);
 
-  const cellText = (cell: TableBlock["rows"][number][number]) =>
-    typeof cell === "object" ? cell.text : String(cell);
+  const cellText = (cell: TableBlock["rows"][number][number] | undefined) =>
+    cell === undefined ? "" : typeof cell === "object" ? cell.text : String(cell);
+
+  // Compute shared column weights/widths across header + all rows so header and
+  // body columns stay locked together instead of drifting by intrinsic text width.
+  const colWeights = block.columns.map((col, ci) => {
+    let maxLen = col.length;
+    for (const row of block.rows) {
+      const len = cellText(row[ci]).length;
+      if (len > maxLen) maxLen = len;
+    }
+    const clamped = Math.max(8, Math.min(72, maxLen));
+    return Math.round(Math.sqrt(clamped) * 10) / 10;
+  });
+
+  const useHorizontalScroll = compact || block.columns.length > 5;
+  const colFixedWidths = colWeights.map((w) => Math.round(Math.max(105, Math.min(260, w * 30))));
+
+  const cellTrackStyle = (ci: number) =>
+    useHorizontalScroll
+      ? {
+          width: colFixedWidths[ci],
+          flexGrow: colWeights[ci],
+          flexShrink: 0,
+          paddingHorizontal: 10,
+          paddingVertical: 8,
+        }
+      : {
+          flexGrow: colWeights[ci],
+          flexShrink: 1,
+          flexBasis: 0,
+          minWidth: 0,
+          paddingHorizontal: 10,
+          paddingVertical: 8,
+        };
 
   const selectedSummary =
     selectedRow !== null && block.rows[selectedRow]
@@ -773,94 +806,94 @@ function TableView({ block, ctx }: { block: TableBlock; ctx: ViewRenderContext }
           .join(" | ")
       : "";
 
-  return (
-    <View style={{ gap: 8 }}>
-      <ScrollView horizontal style={{ flexGrow: 0 }}>
-        <View
-          style={{
-            borderWidth: 1,
-            borderColor: theme.colors.border,
-            borderRadius: 8,
-            overflow: "hidden",
-            backgroundColor: theme.colors.surface0,
-          }}
-        >
-          <View
+  const tableContent = (
+    <View
+      style={{
+        width: "100%",
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        borderRadius: 8,
+        overflow: "hidden",
+        backgroundColor: theme.colors.surface0,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          width: "100%",
+          backgroundColor: theme.colors.surface2,
+          borderBottomWidth: 1,
+          borderColor: theme.colors.border,
+        }}
+      >
+        {block.columns.map((col, ci) => (
+          <View key={`${col}-${ci}`} style={cellTrackStyle(ci)}>
+            <Text
+              style={{
+                color: theme.colors.foregroundMuted,
+                fontSize: fs.xs,
+                fontWeight: "600",
+              }}
+            >
+              {col}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+      {block.rows.map((row, ri) => {
+        const isSelected = selectedRow === ri;
+        const RowContainer = block.selectable ? Pressable : View;
+        return (
+          <RowContainer
+            key={ri}
+            onPress={block.selectable ? () => setSelectedRow(isSelected ? null : ri) : undefined}
             style={{
               flexDirection: "row",
-              backgroundColor: theme.colors.surface2,
-              borderBottomWidth: 1,
+              width: "100%",
+              borderTopWidth: ri > 0 ? 1 : 0,
               borderColor: theme.colors.border,
+              backgroundColor: isSelected ? theme.colors.surface2 : "transparent",
             }}
           >
-            {block.columns.map((col, ci) => (
-              <View
-                key={`${col}-${ci}`}
-                style={{
-                  minWidth: compact ? 110 : 140,
-                  maxWidth: 280,
-                  paddingHorizontal: 10,
-                  paddingVertical: 8,
-                }}
-              >
-                <Text
+            {block.columns.map((_, ci) => {
+              const cell = row[ci];
+              return (
+                <View
+                  key={ci}
                   style={{
-                    color: theme.colors.foregroundMuted,
-                    fontSize: fs.xs,
-                    fontWeight: "600",
+                    ...cellTrackStyle(ci),
+                    justifyContent: "center",
                   }}
                 >
-                  {col}
-                </Text>
-              </View>
-            ))}
-          </View>
-
-          {block.rows.map((row, ri) => {
-            const isSelected = selectedRow === ri;
-            const RowContainer = block.selectable ? Pressable : View;
-            return (
-              <RowContainer
-                key={ri}
-                onPress={block.selectable ? () => setSelectedRow(isSelected ? null : ri) : undefined}
-                style={{
-                  flexDirection: "row",
-                  borderTopWidth: ri > 0 ? 1 : 0,
-                  borderColor: theme.colors.border,
-                  backgroundColor: isSelected ? theme.colors.surface2 : "transparent",
-                }}
-              >
-                {block.columns.map((_, ci) => {
-                  const cell = row[ci];
-                  return (
-                    <View
-                      key={ci}
-                      style={{
-                        minWidth: compact ? 110 : 140,
-                        maxWidth: 280,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        justifyContent: "center",
-                      }}
+                  {cell && typeof cell === "object" ? (
+                    <Badge text={cell.text} tone={cell.tone ?? "neutral"} theme={theme} />
+                  ) : (
+                    <Text
+                      selectable
+                      style={{ color: theme.colors.foreground, fontSize: fs.sm }}
                     >
-                      {cell && typeof cell === "object" ? (
-                        <Badge text={cell.text} tone={cell.tone ?? "neutral"} theme={theme} />
-                      ) : (
-                        <Text
-                          selectable
-                          style={{ color: theme.colors.foreground, fontSize: fs.sm }}
-                        >
-                          {cell === undefined ? "" : String(cell)}
-                        </Text>
-                      )}
-                    </View>
-                  );
-                })}
-              </RowContainer>
-            );
-          })}
-        </View>
-      </ScrollView>
+                      {cell === undefined ? "" : String(cell)}
+                    </Text>
+                  )}
+                </View>
+              );
+            })}
+          </RowContainer>
+        );
+      })}
+    </View>
+  );
+
+  return (
+    <View style={{ gap: 8 }}>
+      {useHorizontalScroll ? (
+        <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ minWidth: "100%" }}>
+          {tableContent}
+        </ScrollView>
+      ) : (
+        tableContent
+      )}
 
       {block.selectable ? (
         <ActionBar
