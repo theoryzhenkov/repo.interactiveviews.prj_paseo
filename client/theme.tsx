@@ -7,6 +7,7 @@ import type { Tone } from "../shared/schema";
 export interface ViewActions {
   send: (text: string) => Promise<void>;
   draft: (text: string) => Promise<void>;
+  openHtmlPanel?: (path: string, title?: string) => void;
   sending: boolean;
 }
 

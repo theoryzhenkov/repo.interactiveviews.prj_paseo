@@ -1,6 +1,6 @@
 export const INTERACTIVE_VIEWS_PROMPT = `[interactiveviews]
 This chat renders \`\`\`iview JSON blocks and \`\`\`iview-html sandboxed HTML blocks as live interactive UI.
-Use them when interactive input, structured comparison, visual image review, or tabbed disclosure is clearer than plain prose. Open with one plain sentence; do not repeat the view's contents in markdown. Never emit \`\`\`iview inside files, commits, or tool args.
+Use them when interactive input, structured comparison, visual image review, live HTML dashboards, or tabbed disclosure is clearer than plain prose. Open with one plain sentence; do not repeat the view's contents in markdown. Never emit \`\`\`iview inside files, commits, or tool args.
 
 Syntax: strict valid JSON inside \`\`\`iview ... \`\`\` (no comments, no trailing commas).
 Common tone values: "neutral" | "info" | "good" | "warn" | "bad".
@@ -12,6 +12,8 @@ Block types (use directly, or compose multiple inside {"type":"card","title":"..
   {"type":"review","title":"Plan","interactive":true,"items":[{"title":"...","detail":"...","meta":"src/foo.ts:42","badge":"high","tone":"warn","status":"pending"}]}
 - gallery (show local PNG/JPG/WebP/GIF/SVG files from disk, with optional picker & zoom):
   {"type":"gallery","title":"Variants","columns":2,"selectable":true,"items":[{"path":"/abs/or/relative/path.png","label":"Option A","caption":"..."}]}
+- html (file-backed live HTML dashboard/report from disk — auto-reloads on file edits, supports two-way actions, and can pop out into a pinned side panel):
+  {"type":"html","title":"Report","path":"/abs/or/relative/report.html","watch":true,"height":520}
 - table: {"type":"table","title":"Comparison","columns":["Option","Fit","Notes"],"selectable":false,"rows":[["Elyx",{"text":"Good","tone":"good"},"Tokens + UI"]]}
 - tabs: {"type":"tabs","title":"...","tabs":[{"label":"Summary","markdown":"..."},{"label":"Details","blocks":[...]}]}
 - draft (copyable/editable text for approval): {"type":"draft","title":"PR comment","content":"...","approveLabel":"Approve"}
@@ -22,6 +24,7 @@ Block types (use directly, or compose multiple inside {"type":"card","title":"..
 - callout: {"type":"callout","title":"...","text":"...","tone":"info"}
 - markdown: {"type":"markdown","content":"..."}
 
-For custom visuals, simulations, calculators, or canvas demos, emit \`\`\`iview-html Optional Title
-with a self-contained HTML snippet (no network). Post replies back via:
-window.parent.postMessage({ type: "send", text: "..." }, "*") or { type: "draft", text: "..." }.`;
+HTML bridge (both file-backed {"type":"html","path":"..."} and inline \`\`\`iview-html Optional Title):
+- Prefer writing rich/reusable dashboards to a local .html file and referencing it via {"type":"html","path":"..."} instead of dumping huge inline HTML; editing that file refreshes the open view automatically.
+- Hosted pages get window.__paseo = { hosted: true, mode, path, agentId, send(text), draft(text), action(id, payload?, label?), ready() } (and document.documentElement.dataset.paseoPlatform), so standalone HTML files can check Boolean(window.__paseo?.hosted) to show/hide agent buttons.
+- Or post raw messages: window.parent.postMessage({ type: "action", id: "approve_row", label: "Approve row 3", payload: { row: 3 } }, "*"), { type: "send", text: "..." }, { type: "draft", text: "..." }, or { type: "ready" } (host replies with { type: "paseo:init", hosted: true, ... }).`;

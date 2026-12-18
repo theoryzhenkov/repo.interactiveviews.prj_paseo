@@ -23,6 +23,7 @@ import type {
   ViewSpec,
 } from "../shared/schema";
 import { GalleryView } from "./gallery";
+import { FileHtmlBlock } from "./html-view";
 import { SecretView } from "./secret";
 import { ActionBar, Badge, fontSizes, toneColor, type ViewRenderContext } from "./theme";
 
@@ -1143,6 +1144,8 @@ export function LeafBlockRenderer({ block, ctx }: { block: LeafBlock; ctx: ViewR
       return <Markdown>{block.content}</Markdown>;
     case "secret":
       return <SecretView block={block} ctx={ctx} />;
+    case "html":
+      return <FileHtmlBlock block={block} ctx={ctx} />;
   }
 }
 

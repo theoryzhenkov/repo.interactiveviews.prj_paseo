@@ -1,4 +1,4 @@
-import { defineRpc } from "@getpaseo/plugin";
+import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 
 export const toneSchema = z.enum(["neutral", "info", "good", "warn", "bad"]);
@@ -191,6 +191,15 @@ export const secretBlockSchema = z.object({
   submitLabel: z.string().optional(),
 });
 
+export const htmlBlockSchema = z.object({
+  type: z.literal("html"),
+  title: z.string().optional(),
+  subtitle: z.string().optional(),
+  path: z.string().min(1),
+  watch: z.boolean().optional(),
+  height: z.number().int().min(120).max(2000).optional(),
+});
+
 export const leafBlockSchema = z.discriminatedUnion("type", [
   choicesBlockSchema,
   formBlockSchema,
@@ -203,6 +212,7 @@ export const leafBlockSchema = z.discriminatedUnion("type", [
   draftBlockSchema,
   markdownBlockSchema,
   secretBlockSchema,
+  htmlBlockSchema,
 ]);
 
 export type LeafBlock = z.infer<typeof leafBlockSchema>;
@@ -300,6 +310,43 @@ export const runSecretCommandRpc = defineRpc({
     stderr: z.string(),
     resolvedCwd: z.string().optional(),
     durationMs: z.number(),
+    error: z.string().optional(),
+  }),
+});
+
+export const htmlPanelParamsSchema = z.object({
+  path: z.string().min(1),
+  title: z.string().optional(),
+});
+
+export const readHtmlRpc = defineRpc({
+  name: "iview.read_html",
+  input: z.object({
+    path: z.string().min(1),
+    agentId: z.string().optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    html: z.string().optional(),
+    resolvedPath: z.string().optional(),
+    mtimeMs: z.number().optional(),
+    size: z.number().optional(),
+    error: z.string().optional(),
+  }),
+});
+
+export const watchHtmlSubscription = defineSubscription({
+  name: "iview.watch_html",
+  input: z.object({
+    path: z.string().min(1),
+    agentId: z.string().optional(),
+  }),
+  event: z.object({
+    type: z.enum(["snapshot", "changed", "deleted", "error"]),
+    html: z.string().optional(),
+    resolvedPath: z.string().optional(),
+    mtimeMs: z.number().optional(),
+    size: z.number().optional(),
     error: z.string().optional(),
   }),
 });

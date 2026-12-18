@@ -1,5 +1,6 @@
 import {
   type PluginTimelineItemProps,
+  useAgent,
   useComposers,
   usePaseo,
 } from "@getpaseo/plugin/client";
@@ -178,94 +179,124 @@ function IviewBlockCard({
   );
 }
 
-export function InteractiveMessageRenderer({
-  agentId,
-  item,
-  theme,
-  layout,
-}: PluginTimelineItemProps<TimelinePayload>) {
-  const paseo = usePaseo();
-  const toast = useToast();
-  const composers = useComposers({ agentId });
-  const [sending, setSending] = useState(false);
+export type OpenHtmlPanelFn = (input: {
+  workspaceId: string;
+  agentId: string;
+  path: string;
+  title?: string;
+}) => void;
 
-  const send = useCallback(
-    async (text: string) => {
-      const clean = text.trim();
-      if (!clean) return;
-      setSending(true);
-      try {
+export function createInteractiveMessageRenderer(openPanel?: OpenHtmlPanelFn) {
+  return function InteractiveMessageRenderer({
+    agentId,
+    item,
+    theme,
+    layout,
+  }: PluginTimelineItemProps<TimelinePayload>) {
+    const paseo = usePaseo();
+    const toast = useToast();
+    const composers = useComposers({ agentId });
+    const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
+    const [sending, setSending] = useState(false);
+
+    const send = useCallback(
+      async (text: string) => {
+        const clean = text.trim();
+        if (!clean) return;
+        setSending(true);
         try {
-          await paseo.agents.ref(agentId).send(clean, { activeTurnBehavior: "queue" });
+          try {
+            await paseo.agents.ref(agentId).send(clean, { activeTurnBehavior: "queue" });
+          } catch {
+            await paseo.agents.ref(agentId).send(clean);
+          }
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Failed to send reply");
+        } finally {
+          setSending(false);
+        }
+      },
+      [agentId, paseo, toast],
+    );
+
+    const draft = useCallback(
+      async (text: string) => {
+        const clean = text.trim();
+        if (!clean) return;
+        const composer = composers[0];
+        if (!composer) {
+          toast.error("Composer is not available right now");
+          return;
+        }
+        const prefix = composer.prompt.trim().length > 0 ? "\n\n" : "";
+        composer.insertText(`${prefix}${clean}`);
+        try {
+          await composer.focus();
         } catch {
-          await paseo.agents.ref(agentId).send(clean);
+          // Focus may fail on compact sheets; text is already inserted.
         }
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Failed to send reply");
-      } finally {
-        setSending(false);
-      }
-    },
-    [agentId, paseo, toast],
-  );
+        toast.show("Added to composer", { variant: "info" });
+      },
+      [composers, toast],
+    );
 
-  const draft = useCallback(
-    async (text: string) => {
-      const clean = text.trim();
-      if (!clean) return;
-      const composer = composers[0];
-      if (!composer) {
-        toast.error("Composer is not available right now");
-        return;
-      }
-      const prefix = composer.prompt.trim().length > 0 ? "\n\n" : "";
-      composer.insertText(`${prefix}${clean}`);
-      try {
-        await composer.focus();
-      } catch {
-        // Focus may fail on compact sheets; text is already inserted.
-      }
-      toast.show("Added to composer", { variant: "info" });
-    },
-    [composers, toast],
-  );
-
-  const ctx = useMemo<ViewRenderContext>(
-    () => ({
-      agentId,
-      theme,
-      compact: layout.compact,
-      actions: { send, draft, sending },
-    }),
-    [agentId, theme, layout.compact, send, draft, sending],
-  );
-
-  return (
-    <View style={{ gap: 10 }}>
-      {item.data.segments.map((seg, idx) => {
-        if (seg.kind === "markdown") {
-          return <Markdown key={`md-${idx}`}>{seg.text}</Markdown>;
+    const openHtmlPanel = useCallback(
+      (path: string, title?: string) => {
+        if (!openPanel || !workspaceId) {
+          toast.error("Side panel is not available for this workspace");
+          return;
         }
-        if (seg.kind === "html") {
+        try {
+          openPanel({ workspaceId, agentId, path, title });
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not open side panel");
+        }
+      },
+      [agentId, toast, workspaceId],
+    );
+
+    const ctx = useMemo<ViewRenderContext>(
+      () => ({
+        agentId,
+        theme,
+        compact: layout.compact,
+        actions: {
+          send,
+          draft,
+          openHtmlPanel: openPanel && workspaceId ? openHtmlPanel : undefined,
+          sending,
+        },
+      }),
+      [agentId, theme, layout.compact, send, draft, openHtmlPanel, workspaceId, sending],
+    );
+
+    return (
+      <View style={{ gap: 10 }}>
+        {item.data.segments.map((seg, idx) => {
+          if (seg.kind === "markdown") {
+            return <Markdown key={`md-${idx}`}>{seg.text}</Markdown>;
+          }
+          if (seg.kind === "html") {
+            return (
+              <HtmlViewCard
+                key={`html-${idx}`}
+                title={seg.title}
+                html={seg.html}
+                streaming={seg.streaming}
+                ctx={ctx}
+              />
+            );
+          }
           return (
-            <HtmlViewCard
-              key={`html-${idx}`}
-              title={seg.title}
-              html={seg.html}
+            <IviewBlockCard
+              key={`iview-${idx}`}
+              raw={seg.raw}
               streaming={seg.streaming}
               ctx={ctx}
             />
           );
-        }
-        return (
-          <IviewBlockCard
-            key={`iview-${idx}`}
-            raw={seg.raw}
-            streaming={seg.streaming}
-            ctx={ctx}
-          />
-        );
-      })}
-    </View>
-  );
+        })}
+      </View>
+    );
+  };
 }
